@@ -17,6 +17,13 @@ const COMMON_PARAMS = {
 
 const ELECTIONS = [
   {
+    code: "2",
+    name: "국회의원",
+    statementId: "VCCP09_#2",
+    strategy: "district",
+    cityEndpoint: "selectbox_cityCodeBySgJson.json"
+  },
+  {
     code: "3",
     name: "시·도지사",
     statementId: "VCCP09_#3",
@@ -221,7 +228,7 @@ async function fetchElectionSummary(electionCode) {
   const election = getElection(electionCode);
   let rows = [];
 
-  if (election.strategy === "national") {
+  if (election.strategy === "national" || election.strategy === "district") {
     rows = (await fetchNecReport(election, { cityCode: 0 })).map((row) => withMeta(row, election, row.SDID));
   } else if (election.strategy === "city") {
     const cities = await fetchCityOptions(election);

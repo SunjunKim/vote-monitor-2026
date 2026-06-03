@@ -21,10 +21,9 @@ Common query parameters:
 
 ## Monitored Election Types
 
-`국회의원선거(electionCode=2)` is intentionally excluded.
-
 | Tab | electionCode | statementId | Fetch strategy |
 | --- | --- | --- | --- |
+| 국회의원 | `2` | `VCCP09_#2` | `cityCode=0` for summary (재·보궐 선거구 전국), city code for detail |
 | 시·도지사 | `3` | `VCCP09_#3` | `cityCode=0` for summary, city code for detail |
 | 구·시·군의 장 | `4` | `VCCP09_#4` | Fetch each city from city options |
 | 시·도의회의원 | `5` | `VCCP09_#5_0` | Fetch city options, then town options, then each town |
@@ -47,7 +46,7 @@ Town options:
 
 ## Notes
 
-- `electionCode=3`, `8`, and `11` support a useful `cityCode=0` whole-country summary.
+- `electionCode=2`, `3`, `8`, and `11` support a useful `cityCode=0` whole-country summary.
 - `electionCode=4`, `5`, `6`, and `9` return empty data for `cityCode=0`; they must be expanded through option APIs.
 - The app refreshes only the active tab every 10 seconds to avoid hammering the NEC endpoints.
 - Server responses are cached briefly to prevent duplicate requests during quick tab/detail transitions.

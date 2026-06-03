@@ -38,6 +38,7 @@ const state = {
   activeElection: "3",
   elections: [],
   selectedRegion: null,
+  detailOrigin: null,
   summaryRows: [],
   detailRows: [],
   loading: false,
@@ -192,6 +193,10 @@ function rowTitle(row, election = activeElection()) {
     return row.WIWNAME === "합계" ? regionName(row) : districtName(row);
   }
 
+  if (election.strategy === "district") {
+    return row.WIWNAME === "소계" ? row.SGGNAME || regionName(row) : row.WIWNAME || row.SGGNAME || regionName(row);
+  }
+
   if (election.code === "4" || election.code === "9") {
     return row.WIWNAME && row.WIWNAME !== "소계" ? row.WIWNAME : row.SGGNAME || regionName(row);
   }
@@ -201,6 +206,7 @@ function rowTitle(row, election = activeElection()) {
 
 function rowSubtitle(row, election = activeElection()) {
   if (election.strategy === "national") return "";
+  if (election.strategy === "district") return row.SDNAME && row.SDNAME !== "소계" ? row.SDNAME : "";
   if (election.strategy === "city") return row.SDNAME || "";
   return [row.SDNAME, row.WIWNAME].filter(Boolean).join(" · ");
 }
@@ -272,6 +278,10 @@ function summaryRows(rows, election = activeElection()) {
     return rows.filter((row) => row.WIWNAME === "합계" && Number(row.SDID) > 0);
   }
 
+  if (election.strategy === "district") {
+    return rows.filter((row) => row.WIWNAME === "소계" && row.SGGNAME);
+  }
+
   if (election.strategy === "city") {
     return rows.filter((row) => row.WIWNAME !== "소계" && Number(row.WIWID) > 0 && row.MUTU_SGG !== "Y");
   }
@@ -282,6 +292,11 @@ function summaryRows(rows, election = activeElection()) {
 function detailRows(rows, election = activeElection()) {
   if (election.strategy === "national") {
     return rows.filter((row) => row.WIWNAME !== "합계" && row.MUTU_SGG !== "Y");
+  }
+
+  if (election.strategy === "district") {
+    const sggId = state.selectedRegion?.sggId;
+    return rows.filter((row) => row.WIWNAME !== "소계" && (!sggId || String(row.SGGID) === sggId));
   }
 
   if (election.strategy === "city") {
@@ -367,14 +382,15 @@ function renderCard(row, options = {}) {
   const wrapper = document.createElement("article");
   wrapper.className = "region-card";
   if (options.clickable) {
+    const handler = options.onClick || (() => openDetail(row));
     wrapper.classList.add("clickable");
     wrapper.tabIndex = 0;
     wrapper.setAttribute("role", "button");
-    wrapper.addEventListener("click", () => openDetail(row));
+    wrapper.addEventListener("click", handler);
     wrapper.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      openDetail(row);
+      handler();
     });
   }
 
@@ -482,13 +498,20 @@ function renderFavorites() {
   }
 
   for (const favorite of favorites) {
-    const election = {
+    const election = favoriteElection(favorite) || {
       code: favorite.electionCode,
       name: favorite.electionName,
       strategy: favorite.electionStrategy || "national"
     };
     const subtitle = [favorite.electionName, favorite.subtitle].filter(Boolean).join(" · ");
-    els.summaryGrid.append(renderCard(favorite.row, { election, title: favorite.title, subtitle }));
+    const clickable = favoriteHasDetail(favorite);
+    els.summaryGrid.append(renderCard(favorite.row, {
+      election,
+      title: favorite.title,
+      subtitle,
+      clickable,
+      onClick: clickable ? () => openFavoriteDetail(favorite) : undefined
+    }));
   }
   setStatus(`즐겨찾기 ${favorites.length}개 카드 표시 중`);
 }
@@ -499,9 +522,16 @@ function renderDetail() {
   els.detailSummary.replaceChildren();
   els.detailGrid.replaceChildren();
 
-  const aggregate = election.strategy === "national" ? state.detailRows.find((row) => row.WIWNAME === "합계") : null;
+  let aggregate = null;
+  if (election.strategy === "national") {
+    aggregate = state.detailRows.find((row) => row.WIWNAME === "합계");
+  } else if (election.strategy === "district") {
+    const sggId = state.selectedRegion?.sggId;
+    aggregate = state.detailRows.find((row) => row.WIWNAME === "소계" && (!sggId || String(row.SGGID) === sggId));
+  }
   if (aggregate) {
-    els.detailSummary.append(renderCard(aggregate, { election, title: `${regionName(aggregate)} 전체` }));
+    const aggregateTitle = election.strategy === "district" ? `${aggregate.SGGNAME} 전체` : `${regionName(aggregate)} 전체`;
+    els.detailSummary.append(renderCard(aggregate, { election, title: aggregateTitle }));
   }
 
   const rows = detailRows(state.detailRows, election);
@@ -527,16 +557,45 @@ function showHome() {
   }
 }
 
-async function openDetail(row) {
+async function openDetail(row, origin = null) {
   const election = activeElection();
   state.mode = "detail";
-  state.selectedRegion = {
-    code: String(row.cityCode || row.SDID),
-    name: election.strategy === "national" ? regionName(row) : row.SDNAME || regionName(row)
-  };
+  state.detailOrigin = origin;
+  if (election.strategy === "district") {
+    state.selectedRegion = {
+      code: String(row.cityCode || row.SDID),
+      sggId: String(row.SGGID),
+      name: row.SGGNAME || regionName(row)
+    };
+  } else {
+    state.selectedRegion = {
+      code: String(row.cityCode || row.SDID),
+      name: election.strategy === "national" ? regionName(row) : row.SDNAME || regionName(row)
+    };
+  }
   els.homeView.classList.add("hidden");
   els.detailView.classList.remove("hidden");
   await loadData();
+}
+
+function favoriteElection(favorite) {
+  return state.elections.find((election) => election.code === favorite.electionCode) || null;
+}
+
+function favoriteHasDetail(favorite) {
+  const election = favoriteElection(favorite);
+  if (!election) return false;
+  return summaryRows([favorite.row], election).length > 0;
+}
+
+async function openFavoriteDetail(favorite) {
+  const election = favoriteElection(favorite);
+  if (!election) return;
+  state.activeElection = election.code;
+  state.summaryRows = [];
+  state.detailRows = [];
+  renderTabs();
+  await openDetail(favorite.row, FAVORITES_TAB);
 }
 
 function switchElection(code) {
@@ -544,6 +603,7 @@ function switchElection(code) {
   state.activeElection = code;
   state.mode = "summary";
   state.selectedRegion = null;
+  state.detailOrigin = null;
   state.summaryRows = [];
   state.detailRows = [];
   resetCountdown();
@@ -612,6 +672,10 @@ function startTimers() {
 
 els.refreshButton.addEventListener("click", loadData);
 els.backButton.addEventListener("click", () => {
+  if (state.detailOrigin === FAVORITES_TAB) {
+    switchElection(FAVORITES_TAB);
+    return;
+  }
   showHome();
   loadData();
 });
