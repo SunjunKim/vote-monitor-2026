@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "builds": [
+    { "src": "api/*.js", "use": "@vercel/node" },
+    { "src": "public/**", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/api/elections", "dest": "/api/elections.js" },
+    { "src": "/api/summary/([^/]+)", "dest": "/api/summary.js?code=$1" },
+    { "src": "/api/region/([^/]+)/([^/]+)", "dest": "/api/region.js?code=$1&cityCode=$2" },
+    { "src": "/", "dest": "/public/index.html" },
+    { "src": "/(.*)", "dest": "/public/$1" }
+  ]
+}
