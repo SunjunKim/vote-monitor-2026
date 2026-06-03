@@ -22,3 +22,7 @@ npm run build
 ## 배포 파일
 
 GitHub Releases에서 Windows x64 실행 파일과 macOS arm64/x64 실행 파일 묶음을 받을 수 있습니다.
+
+## 선관위 사이트 분석
+
+개표 데이터 API와 선거유형별 조회 방식은 [docs/site-analysis.md](docs/site-analysis.md)에 정리했습니다.

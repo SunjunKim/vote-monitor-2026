@@ -2,6 +2,8 @@ const REFRESH_SECONDS = 10;
 
 const state = {
   mode: "summary",
+  activeElection: "3",
+  elections: [],
   selectedRegion: null,
   summaryRows: [],
   detailRows: [],
@@ -17,8 +19,10 @@ const els = {
   statusText: document.querySelector("#statusText"),
   updatedAt: document.querySelector("#updatedAt"),
   countdown: document.querySelector("#countdown"),
+  tabs: document.querySelector("#electionTabs"),
   homeView: document.querySelector("#homeView"),
   detailView: document.querySelector("#detailView"),
+  summaryTitle: document.querySelector("#summaryTitle"),
   summaryGrid: document.querySelector("#summaryGrid"),
   detailGrid: document.querySelector("#detailGrid"),
   detailTitle: document.querySelector("#detailTitle"),
@@ -55,6 +59,32 @@ function regionName(row) {
 
 function districtName(row) {
   return row.WIWNAME === "합계" ? regionName(row) : row.WIWNAME || regionName(row);
+}
+
+function activeElection() {
+  return state.elections.find((election) => election.code === state.activeElection) || {
+    code: state.activeElection,
+    name: "개표진행상황",
+    strategy: "national"
+  };
+}
+
+function rowTitle(row, election = activeElection()) {
+  if (election.strategy === "national") {
+    return row.WIWNAME === "합계" ? regionName(row) : districtName(row);
+  }
+
+  if (election.code === "4" || election.code === "9") {
+    return row.WIWNAME && row.WIWNAME !== "소계" ? row.WIWNAME : row.SGGNAME || regionName(row);
+  }
+
+  return row.SGGNAME || row.WIWNAME || regionName(row);
+}
+
+function rowSubtitle(row, election = activeElection()) {
+  if (election.strategy === "national") return "";
+  if (election.strategy === "city") return row.SDNAME || "";
+  return [row.SDNAME, row.WIWNAME].filter(Boolean).join(" · ");
 }
 
 function partyClass(party) {
@@ -108,12 +138,28 @@ function leadingStatus(candidates) {
   };
 }
 
-function summaryRows(rows) {
-  return rows.filter((row) => row.WIWNAME === "합계" && Number(row.SDID) > 0);
+function summaryRows(rows, election = activeElection()) {
+  if (election.strategy === "national") {
+    return rows.filter((row) => row.WIWNAME === "합계" && Number(row.SDID) > 0);
+  }
+
+  if (election.strategy === "city") {
+    return rows.filter((row) => row.WIWNAME !== "소계" && Number(row.WIWID) > 0 && row.MUTU_SGG !== "Y");
+  }
+
+  return rows.filter((row) => row.MUTU_SGG !== "Y" && row.SGGNAME);
 }
 
-function detailRows(rows) {
-  return rows.filter((row) => row.WIWNAME !== "합계" && row.MUTU_SGG !== "Y");
+function detailRows(rows, election = activeElection()) {
+  if (election.strategy === "national") {
+    return rows.filter((row) => row.WIWNAME !== "합계" && row.MUTU_SGG !== "Y");
+  }
+
+  if (election.strategy === "city") {
+    return rows.filter((row) => row.WIWNAME !== "소계" && Number(row.WIWID) > 0 && row.MUTU_SGG !== "Y");
+  }
+
+  return rows.filter((row) => row.MUTU_SGG !== "Y" && row.SGGNAME);
 }
 
 async function fetchJson(url) {
@@ -185,8 +231,13 @@ function renderCard(row, options = {}) {
   const title = document.createElement("div");
   title.className = "card-title";
   title.innerHTML = `
-    <h3>${options.title || regionName(row)}</h3>
+    <h3>${options.title || rowTitle(row)}</h3>
   `;
+
+  const subtitleText = options.subtitle ?? rowSubtitle(row);
+  const subtitle = document.createElement("p");
+  subtitle.className = "card-subtitle";
+  subtitle.textContent = subtitleText;
 
   const candidates = candidatesFromRow(row);
 
@@ -204,41 +255,66 @@ function renderCard(row, options = {}) {
     candidateList.append(renderCandidate(candidate));
   });
 
-  inner.append(title, renderCardStatus(row, candidates), metrics, candidateList);
+  inner.append(title);
+  if (subtitleText) {
+    inner.append(subtitle);
+  }
+  inner.append(renderCardStatus(row, candidates), metrics, candidateList);
   wrapper.append(inner);
   return wrapper;
 }
 
+function renderTabs() {
+  els.tabs.replaceChildren();
+
+  for (const election of state.elections) {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "tab-button";
+    tab.textContent = election.name;
+    tab.setAttribute("aria-selected", String(election.code === state.activeElection));
+    if (election.code === state.activeElection) {
+      tab.classList.add("active");
+    }
+    tab.addEventListener("click", () => switchElection(election.code));
+    els.tabs.append(tab);
+  }
+}
+
 function renderSummary() {
+  const election = activeElection();
+  const rows = summaryRows(state.summaryRows, election);
+  els.summaryTitle.textContent = `${election.name} 전체 현황`;
   els.summaryGrid.replaceChildren();
-  if (state.summaryRows.length === 0) {
+  if (rows.length === 0) {
     els.summaryGrid.append(emptyNode());
     return;
   }
 
-  for (const row of state.summaryRows) {
-    els.summaryGrid.append(renderCard(row, { clickable: true }));
+  for (const row of rows) {
+    els.summaryGrid.append(renderCard(row, { clickable: true, title: rowTitle(row, election), subtitle: rowSubtitle(row, election) }));
   }
 }
 
 function renderDetail() {
-  els.detailTitle.textContent = state.selectedRegion?.name || "지역";
+  const election = activeElection();
+  els.detailTitle.textContent = `${state.selectedRegion?.name || "지역"} · ${election.name}`;
   els.detailSummary.replaceChildren();
   els.detailGrid.replaceChildren();
 
-  const aggregate = state.detailRows.find((row) => row.WIWNAME === "합계");
+  const aggregate = election.strategy === "national" ? state.detailRows.find((row) => row.WIWNAME === "합계") : null;
   if (aggregate) {
     els.detailSummary.append(renderCard(aggregate, { title: `${regionName(aggregate)} 전체` }));
   }
 
-  const rows = detailRows(state.detailRows);
+  const rows = detailRows(state.detailRows, election);
   if (rows.length === 0) {
     els.detailGrid.append(emptyNode());
     return;
   }
 
   for (const row of rows) {
-    els.detailGrid.append(renderCard(row, { title: districtName(row) }));
+    els.detailGrid.append(renderCard(row, { title: rowTitle(row, election), subtitle: rowSubtitle(row, election) }));
   }
 }
 
@@ -251,14 +327,28 @@ function showHome() {
 }
 
 async function openDetail(row) {
+  const election = activeElection();
   state.mode = "detail";
   state.selectedRegion = {
-    code: String(row.SDID),
-    name: regionName(row)
+    code: String(row.cityCode || row.SDID),
+    name: election.strategy === "national" ? regionName(row) : row.SDNAME || regionName(row)
   };
   els.homeView.classList.add("hidden");
   els.detailView.classList.remove("hidden");
   await loadData();
+}
+
+function switchElection(code) {
+  if (state.activeElection === code) return;
+  state.activeElection = code;
+  state.mode = "summary";
+  state.selectedRegion = null;
+  state.summaryRows = [];
+  state.detailRows = [];
+  resetCountdown();
+  renderTabs();
+  showHome();
+  loadData();
 }
 
 async function loadData() {
@@ -268,18 +358,19 @@ async function loadData() {
   setStatus("갱신 중");
 
   try {
+    const election = activeElection();
     if (state.mode === "detail" && state.selectedRegion) {
-      const data = await fetchJson(`/api/region/${state.selectedRegion.code}`);
+      const data = await fetchJson(`/api/region/${election.code}/${state.selectedRegion.code}`);
       state.detailRows = data.rows || [];
       els.updatedAt.textContent = formatTime(data.fetchedAt);
       renderDetail();
-      setStatus(`${state.selectedRegion.name} 세부 현황 표시 중`);
+      setStatus(`${election.name} · ${state.selectedRegion.name} 세부 현황 표시 중`);
     } else {
-      const data = await fetchJson("/api/summary");
-      state.summaryRows = summaryRows(data.rows || []);
+      const data = await fetchJson(`/api/summary/${election.code}`);
+      state.summaryRows = data.rows || [];
       els.updatedAt.textContent = formatTime(data.fetchedAt);
       renderSummary();
-      setStatus(`${state.summaryRows.length}개 지역 표시 중`);
+      setStatus(`${election.name} ${summaryRows(state.summaryRows, election).length}개 카드 표시 중`);
     }
     resetCountdown();
   } catch (error) {
@@ -312,5 +403,12 @@ els.backButton.addEventListener("click", () => {
   loadData();
 });
 
-startTimers();
-loadData();
+async function init() {
+  const data = await fetchJson("/api/elections");
+  state.elections = data.elections || [];
+  renderTabs();
+  startTimers();
+  loadData();
+}
+
+init();
