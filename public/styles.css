@@ -192,26 +192,26 @@ main {
 }
 
 .region-card {
+  display: flex;
   align-self: start;
+  align-items: flex-start;
+  width: 100%;
   min-width: 0;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: var(--shadow);
   overflow: hidden;
+  text-align: left;
 }
 
-button.region-card {
-  appearance: none;
-  display: flex;
-  align-items: flex-start;
-  width: 100%;
-  padding: 0;
-  text-align: left;
+.region-card.clickable {
   cursor: pointer;
 }
 
-button.region-card:hover {
+.region-card.clickable:hover,
+.region-card.clickable:focus-visible {
   border-color: #9eb4d4;
 }
 
@@ -221,9 +221,9 @@ button.region-card:hover {
 }
 
 .card-title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: 12px;
   margin-bottom: 7px;
 }
@@ -235,6 +235,33 @@ button.region-card:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 17px;
+}
+
+.favorite-button {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  margin: -5px -5px 0 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #9aa4b2;
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.favorite-button:hover,
+.favorite-button:focus-visible {
+  border-color: #d6deea;
+  background: #f1f4f8;
+  color: #6f7c8f;
+}
+
+.favorite-button.active {
+  color: #f5b301;
 }
 
 .card-subtitle {
@@ -302,24 +329,12 @@ button.region-card:hover {
   overflow: hidden;
   padding: 0 8px;
   border-radius: 6px;
-  color: #ffffff;
+  background: var(--leader-bg, var(--gray));
+  color: var(--leader-fg, #ffffff);
   font-size: 12px;
   font-weight: 900;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.leader-democratic,
-.leader-reform {
-  background: var(--blue);
-}
-
-.leader-power {
-  background: var(--red);
-}
-
-.leader-other {
-  background: var(--gray);
 }
 
 .leader-contest {
@@ -403,20 +418,7 @@ button.region-card:hover {
   height: 100%;
   min-width: 1px;
   border-radius: inherit;
-  background: var(--gray);
-}
-
-.party-democratic .bar-fill,
-.party-reform .bar-fill {
-  background: var(--blue);
-}
-
-.party-power .bar-fill {
-  background: var(--red);
-}
-
-.party-other .bar-fill {
-  background: var(--gray);
+  background: var(--party-color, var(--gray));
 }
 
 .detail-head {

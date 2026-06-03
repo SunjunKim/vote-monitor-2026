@@ -1,4 +1,37 @@
 const REFRESH_SECONDS = 10;
+const FAVORITES_TAB = "favorites";
+const FAVORITES_STORAGE_KEY = "vote-monitor-2026:favorites";
+const PARTY_COLORS = {
+  "개혁신당": { bg: "#ff7210", fg: "#ffffff" },
+  "거지당": { bg: "#64748b", fg: "#ffffff" },
+  "공화당": { bg: "#b91c1c", fg: "#ffffff" },
+  "국민당": { bg: "#005bac", fg: "#ffffff" },
+  "국민대통합당": { bg: "#7c3aed", fg: "#ffffff" },
+  "국민연합": { bg: "#1446a0", fg: "#ffffff" },
+  "국민의힘": { bg: "#d33838", fg: "#ffffff" },
+  "국민주권당": { bg: "#5b4bb2", fg: "#ffffff" },
+  "기독당": { bg: "#1f4e9a", fg: "#ffffff" },
+  "기본소득당": { bg: "#00a99d", fg: "#ffffff" },
+  "노동당": { bg: "#e4002b", fg: "#ffffff" },
+  "녹색당": { bg: "#39a935", fg: "#ffffff" },
+  "대한국민당": { bg: "#2f5597", fg: "#ffffff" },
+  "더불어민주당": { bg: "#156fd6", fg: "#ffffff" },
+  "무소속": { bg: "#747b86", fg: "#ffffff" },
+  "미래연대": { bg: "#0ea5e9", fg: "#ffffff" },
+  "사회민주당": { bg: "#d61f2c", fg: "#ffffff" },
+  "새미래민주당": { bg: "#45a6e8", fg: "#ffffff" },
+  "여성의당": { bg: "#7b3f98", fg: "#ffffff" },
+  "자유민주당": { bg: "#1d4ed8", fg: "#ffffff" },
+  "자유와혁신": { bg: "#e75a24", fg: "#ffffff" },
+  "자유통일당": { bg: "#1e3a8a", fg: "#ffffff" },
+  "정의당": { bg: "#ffcc00", fg: "#172033" },
+  "조국혁신당": { bg: "#0073cf", fg: "#ffffff" },
+  "진보당": { bg: "#d6001c", fg: "#ffffff" },
+  "친미연합": { bg: "#2563eb", fg: "#ffffff" },
+  "한국독립당": { bg: "#6b7280", fg: "#ffffff" },
+  "한나라당": { bg: "#0095da", fg: "#ffffff" }
+};
+const FALLBACK_COLORS = ["#64748b", "#8b5cf6", "#0f766e", "#b45309", "#be185d", "#475569"];
 
 const state = {
   mode: "summary",
@@ -23,6 +56,7 @@ const els = {
   homeView: document.querySelector("#homeView"),
   detailView: document.querySelector("#detailView"),
   summaryTitle: document.querySelector("#summaryTitle"),
+  summaryDescription: document.querySelector("#summaryDescription"),
   summaryGrid: document.querySelector("#summaryGrid"),
   detailGrid: document.querySelector("#detailGrid"),
   detailTitle: document.querySelector("#detailTitle"),
@@ -61,12 +95,96 @@ function districtName(row) {
   return row.WIWNAME === "합계" ? regionName(row) : row.WIWNAME || regionName(row);
 }
 
+function isFavoritesView() {
+  return state.activeElection === FAVORITES_TAB;
+}
+
 function activeElection() {
   return state.elections.find((election) => election.code === state.activeElection) || {
     code: state.activeElection,
     name: "개표진행상황",
     strategy: "national"
   };
+}
+
+function readFavorites() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FAVORITES_STORAGE_KEY) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeFavorites(favorites) {
+  localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
+}
+
+function favoriteKey(row, election = activeElection()) {
+  return [
+    election.code,
+    row.cityCode,
+    row.SDID,
+    row.SDNAME,
+    row.townCode,
+    row.SGGID,
+    row.SGGNAME,
+    row.WIWID,
+    row.WIWNAME
+  ].map((value) => String(value || "")).join("|");
+}
+
+function favoriteSnapshot(row, election, title, subtitle) {
+  return {
+    key: favoriteKey(row, election),
+    electionCode: election.code,
+    electionName: election.name,
+    electionStrategy: election.strategy,
+    title,
+    subtitle,
+    row
+  };
+}
+
+function favoriteList() {
+  return Object.values(readFavorites()).sort((a, b) => {
+    const electionCompare = String(a.electionName || "").localeCompare(String(b.electionName || ""), "ko");
+    if (electionCompare !== 0) return electionCompare;
+    return String(a.title || "").localeCompare(String(b.title || ""), "ko");
+  });
+}
+
+function syncFavoriteSnapshot(snapshot) {
+  const favorites = readFavorites();
+  if (!favorites[snapshot.key]) return false;
+  favorites[snapshot.key] = snapshot;
+  writeFavorites(favorites);
+  return true;
+}
+
+function toggleFavorite(snapshot) {
+  const favorites = readFavorites();
+  const isFavorite = Boolean(favorites[snapshot.key]);
+
+  if (isFavorite) {
+    delete favorites[snapshot.key];
+  } else {
+    favorites[snapshot.key] = snapshot;
+  }
+
+  writeFavorites(favorites);
+  renderTabs();
+
+  if (isFavoritesView()) {
+    renderFavorites();
+    return;
+  }
+
+  if (state.mode === "detail") {
+    renderDetail();
+  } else {
+    renderSummary();
+  }
 }
 
 function rowTitle(row, election = activeElection()) {
@@ -92,6 +210,16 @@ function partyClass(party) {
   if (party === "국민의힘") return "party-power";
   if (party === "개혁신당") return "party-reform";
   return "party-other";
+}
+
+function partyColor(party) {
+  if (PARTY_COLORS[party]) return PARTY_COLORS[party];
+
+  let hash = 0;
+  for (const char of String(party || "기타")) {
+    hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  }
+  return { bg: FALLBACK_COLORS[hash % FALLBACK_COLORS.length], fg: "#ffffff" };
 }
 
 function candidatesFromRow(row) {
@@ -121,7 +249,7 @@ function candidatesFromRow(row) {
 
 function leadingStatus(candidates) {
   if (candidates.length === 0) {
-    return { label: "미집계", className: "leader-other" };
+    return { label: "미집계", color: partyColor("무소속"), isContest: false };
   }
 
   const leader = candidates[0];
@@ -129,12 +257,13 @@ function leadingStatus(candidates) {
   const gap = runnerUp ? Number(leader.rate) - Number(runnerUp.rate) : 100;
 
   if (gap <= 3) {
-    return { label: "경합", className: "leader-contest" };
+    return { label: "경합", color: { bg: "#e5e7eb", fg: "#344054" }, isContest: true };
   }
 
   return {
     label: leader.party,
-    className: partyClass(leader.party).replace("party-", "leader-")
+    color: partyColor(leader.party),
+    isContest: false
   };
 }
 
@@ -184,7 +313,9 @@ function metric(label, value) {
 
 function renderCandidate(candidate) {
   const item = document.createElement("div");
+  const color = partyColor(candidate.party);
   item.className = `candidate-row ${partyClass(candidate.party)}`;
+  item.style.setProperty("--party-color", color.bg);
   const rate = percentValue(candidate.rate);
   item.innerHTML = `
     <div class="candidate-meta">
@@ -212,29 +343,59 @@ function renderCardStatus(row, candidates) {
         <div class="count-fill" style="width: ${countRate}%"></div>
       </div>
     </div>
-    <span class="leader-badge ${leader.className}">${leader.label}</span>
+    <span class="leader-badge ${leader.isContest ? "leader-contest" : ""}" style="--leader-bg: ${leader.color.bg}; --leader-fg: ${leader.color.fg};">${leader.label}</span>
   `;
   return status;
 }
 
+function renderFavoriteButton(snapshot, isFavorite) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `favorite-button ${isFavorite ? "active" : ""}`;
+  button.setAttribute("aria-label", isFavorite ? "즐겨찾기 해제" : "즐겨찾기 추가");
+  button.setAttribute("aria-pressed", String(isFavorite));
+  button.title = isFavorite ? "즐겨찾기 해제" : "즐겨찾기 추가";
+  button.textContent = isFavorite ? "★" : "☆";
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleFavorite(snapshot);
+  });
+  return button;
+}
+
 function renderCard(row, options = {}) {
-  const wrapper = document.createElement(options.clickable ? "button" : "article");
+  const wrapper = document.createElement("article");
   wrapper.className = "region-card";
   if (options.clickable) {
-    wrapper.type = "button";
+    wrapper.classList.add("clickable");
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute("role", "button");
     wrapper.addEventListener("click", () => openDetail(row));
+    wrapper.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      openDetail(row);
+    });
   }
 
   const inner = document.createElement("div");
   inner.className = "card-inner";
 
+  const election = options.election || activeElection();
+  const titleText = options.title || rowTitle(row, election);
+  const subtitleText = options.subtitle ?? rowSubtitle(row, election);
+  const snapshot = favoriteSnapshot(row, election, titleText, subtitleText);
+  const isFavorite = Boolean(readFavorites()[snapshot.key]);
+  if (!isFavoritesView()) {
+    syncFavoriteSnapshot(snapshot);
+  }
+
   const title = document.createElement("div");
   title.className = "card-title";
-  title.innerHTML = `
-    <h3>${options.title || rowTitle(row)}</h3>
-  `;
+  const heading = document.createElement("h3");
+  heading.textContent = titleText;
+  title.append(heading, renderFavoriteButton(snapshot, isFavorite));
 
-  const subtitleText = options.subtitle ?? rowSubtitle(row);
   const subtitle = document.createElement("p");
   subtitle.className = "card-subtitle";
   subtitle.textContent = subtitleText;
@@ -279,12 +440,24 @@ function renderTabs() {
     tab.addEventListener("click", () => switchElection(election.code));
     els.tabs.append(tab);
   }
+
+  const favoriteTab = document.createElement("button");
+  favoriteTab.type = "button";
+  favoriteTab.className = "tab-button favorite-tab";
+  favoriteTab.textContent = `즐겨찾기 ${favoriteList().length}`;
+  favoriteTab.setAttribute("aria-selected", String(isFavoritesView()));
+  if (isFavoritesView()) {
+    favoriteTab.classList.add("active");
+  }
+  favoriteTab.addEventListener("click", () => switchElection(FAVORITES_TAB));
+  els.tabs.append(favoriteTab);
 }
 
 function renderSummary() {
   const election = activeElection();
   const rows = summaryRows(state.summaryRows, election);
   els.summaryTitle.textContent = `${election.name} 전체 현황`;
+  els.summaryDescription.textContent = "각 카드를 누르면 구·시·군별 세부 개표 현황을 볼 수 있습니다.";
   els.summaryGrid.replaceChildren();
   if (rows.length === 0) {
     els.summaryGrid.append(emptyNode());
@@ -292,8 +465,32 @@ function renderSummary() {
   }
 
   for (const row of rows) {
-    els.summaryGrid.append(renderCard(row, { clickable: true, title: rowTitle(row, election), subtitle: rowSubtitle(row, election) }));
+    els.summaryGrid.append(renderCard(row, { clickable: true, election, title: rowTitle(row, election), subtitle: rowSubtitle(row, election) }));
   }
+}
+
+function renderFavorites() {
+  const favorites = favoriteList();
+  els.summaryTitle.textContent = "즐겨찾기";
+  els.summaryDescription.textContent = "별표한 개표 현황";
+  els.summaryGrid.replaceChildren();
+
+  if (favorites.length === 0) {
+    els.summaryGrid.append(emptyNode());
+    setStatus("즐겨찾기 0개 카드 표시 중");
+    return;
+  }
+
+  for (const favorite of favorites) {
+    const election = {
+      code: favorite.electionCode,
+      name: favorite.electionName,
+      strategy: favorite.electionStrategy || "national"
+    };
+    const subtitle = [favorite.electionName, favorite.subtitle].filter(Boolean).join(" · ");
+    els.summaryGrid.append(renderCard(favorite.row, { election, title: favorite.title, subtitle }));
+  }
+  setStatus(`즐겨찾기 ${favorites.length}개 카드 표시 중`);
 }
 
 function renderDetail() {
@@ -304,7 +501,7 @@ function renderDetail() {
 
   const aggregate = election.strategy === "national" ? state.detailRows.find((row) => row.WIWNAME === "합계") : null;
   if (aggregate) {
-    els.detailSummary.append(renderCard(aggregate, { title: `${regionName(aggregate)} 전체` }));
+    els.detailSummary.append(renderCard(aggregate, { election, title: `${regionName(aggregate)} 전체` }));
   }
 
   const rows = detailRows(state.detailRows, election);
@@ -314,7 +511,7 @@ function renderDetail() {
   }
 
   for (const row of rows) {
-    els.detailGrid.append(renderCard(row, { title: rowTitle(row, election), subtitle: rowSubtitle(row, election) }));
+    els.detailGrid.append(renderCard(row, { election, title: rowTitle(row, election), subtitle: rowSubtitle(row, election) }));
   }
 }
 
@@ -323,7 +520,11 @@ function showHome() {
   state.selectedRegion = null;
   els.homeView.classList.remove("hidden");
   els.detailView.classList.add("hidden");
-  renderSummary();
+  if (isFavoritesView()) {
+    renderFavorites();
+  } else {
+    renderSummary();
+  }
 }
 
 async function openDetail(row) {
@@ -348,7 +549,12 @@ function switchElection(code) {
   resetCountdown();
   renderTabs();
   showHome();
-  loadData();
+  if (isFavoritesView()) {
+    els.updatedAt.textContent = "-";
+    setStatus(`즐겨찾기 ${favoriteList().length}개 카드 표시 중`);
+  } else {
+    loadData();
+  }
 }
 
 async function loadData() {
@@ -358,6 +564,13 @@ async function loadData() {
   setStatus("갱신 중");
 
   try {
+    if (isFavoritesView()) {
+      renderFavorites();
+      els.updatedAt.textContent = "-";
+      resetCountdown();
+      return;
+    }
+
     const election = activeElection();
     if (state.mode === "detail" && state.selectedRegion) {
       const data = await fetchJson(`/api/region/${election.code}/${state.selectedRegion.code}`);
